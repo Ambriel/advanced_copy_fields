@@ -1,3 +1,8 @@
+### Update 2026-12-15
+
+-   Fixed Advanced Copy actions not being undoable (Ctrl+Z now reverts
+    them as a single step).
+
 ### Update v0.4.01
 
 -   Bugfixes

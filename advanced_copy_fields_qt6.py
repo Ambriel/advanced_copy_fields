@@ -17,6 +17,7 @@ import uuid
 from PyQt6 import QtCore, QtGui, QtWidgets
 from anki.hooks import addHook
 from aqt.browser import Browser
+from aqt.operations import CollectionOp
 from aqt.qt import *
 from aqt.utils import tooltip, askUser
 from aqt import mw
@@ -478,45 +479,53 @@ class UAdvancedCopy(QDialog):
 
 
 def processIt(browser, idx, nids, flds, fld1, fld2, template):
-    mw = browser.mw
-    mw.checkpoint("AdvancedCopy")
-    mw.progress.start()
-    browser.model.beginReset()
     cnt = 0
 
-    # If custom template:
-    if idx == 5:
-        AdvCopy = CAdvCopy(flds, template)
+    def op(col):
+        nonlocal cnt
+        pos = col.add_custom_undo_entry("Advanced Copy Fields")
+        try:
+            # If custom template:
+            if idx == 5:
+                AdvCopy = CAdvCopy(flds, template)
 
-    for nid in nids:
-        note = mw.col.getNote(nid)
-        # if 0 not in (self.a, self.b) :
-        if (fld1 in note) and (fld2 in note):
-            if idx == 0:  # Replace
-                note[fld2] = note[fld1]
-            elif idx == 1:  # Copy After
-                note[fld2] += "<br/>" + note[fld1]
-            elif idx == 2:  # Copy Before
-                note[fld2] = note[fld1] + "<br/>" + note[fld2]
-            elif idx == 3:  # Move
-                note[fld2] = note[fld1]
-                note[fld1] = ""
-            elif idx == 4:  # Swap
-                swap = note[fld2]
-                note[fld2] = note[fld1]
-                note[fld1] = swap
-            elif idx == 5:  # Custom
-                note[fld2] = AdvCopy.process(note)
+            notes = []
+            for nid in nids:
+                note = col.get_note(nid)
+                # if 0 not in (self.a, self.b) :
+                if (fld1 in note) and (fld2 in note):
+                    if idx == 0:  # Replace
+                        note[fld2] = note[fld1]
+                    elif idx == 1:  # Copy After
+                        note[fld2] += "<br/>" + note[fld1]
+                    elif idx == 2:  # Copy Before
+                        note[fld2] = note[fld1] + "<br/>" + note[fld2]
+                    elif idx == 3:  # Move
+                        note[fld2] = note[fld1]
+                        note[fld1] = ""
+                    elif idx == 4:  # Swap
+                        swap = note[fld2]
+                        note[fld2] = note[fld1]
+                        note[fld1] = swap
+                    elif idx == 5:  # Custom
+                        note[fld2] = AdvCopy.process(note)
 
-            cnt += 1
-            note.flush()
+                    cnt += 1
+                    notes.append(note)
 
-    browser.model.endReset()
-    mw.requireReset()
-    mw.progress.finish()
-    mw.reset()
-    # self.cleanup()
-    tooltip("Processed {0} notes.".format(cnt), parent=browser)
+            if notes:
+                col.update_notes(notes)
+        finally:
+            # Always close out the reserved undo entry, even if the loop above
+            # raised partway through, so it doesn't linger unmerged.
+            changes = col.merge_undo_entries(pos)
+
+        return changes
+
+    def on_success(_changes):
+        tooltip("Processed {0} notes.".format(cnt), parent=mw)
+
+    CollectionOp(parent=mw, op=op).success(on_success).run_in_background()
 
 
 def on_adv_copy(browser):
